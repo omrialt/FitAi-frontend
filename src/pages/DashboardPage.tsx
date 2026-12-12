@@ -27,6 +27,8 @@ import {
 } from '../components/dashboard';
 import { OverloadCard } from '../components/workout/OverloadCard';
 import { DeloadCard } from '../components/workout/DeloadCard';
+import { MuscleVolumeCard } from '../components/workout/MuscleVolumeCard';
+import { PlateauCard } from '../components/workout/PlateauCard';
 import { coachService } from '../services/coach.service';
 import { RemainingToday } from '../components/nutrition/RemainingToday';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -252,12 +254,16 @@ function DashboardContent() {
                 it. Two cards on opposite sides of the screen would make the
                 user connect them, and most would not. */}
             {user?._id && <DeloadCard userId={user._id} />}
+            {user?._id && <MuscleVolumeCard userId={user._id} />}
           </div>
 
           <div className="flex flex-col gap-8">
             {/* What to do next session, from the log. No key required, so this
                 is the one AI-shaped card on the dashboard that always works. */}
             {user?._id && <OverloadCard userId={user._id} />}
+            {/* Stuck lifts sit with the next-session advice: both answer
+                "what do I change on Monday". */}
+            {user?._id && <PlateauCard userId={user._id} />}
             {/* Renders nothing until something is logged or a plan is active,
                 so it stays absent rather than empty on a new account. */}
             <RemainingToday />
