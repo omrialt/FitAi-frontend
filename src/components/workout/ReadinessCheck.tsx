@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { StitchIcon } from '../common/StitchIcon';
@@ -18,7 +18,11 @@ import type { Readiness } from '../../types/workout-session.types';
 
 interface ReadinessCheckProps {
   value: Partial<Readiness>;
-  onChange: (next: Partial<Readiness>) => void;
+  /**
+   * One answer at a time, not the whole object: three quick taps would
+   * otherwise each build on the same stale value and only the last survive.
+   */
+  onAnswer: (question: keyof Readiness, answer: number) => void;
   onSkip: () => void;
   onLightDay: () => void;
   lightApplied: boolean;
@@ -26,7 +30,7 @@ interface ReadinessCheckProps {
 
 export function ReadinessCheck({
   value,
-  onChange,
+  onAnswer,
   onSkip,
   onLightDay,
   lightApplied,
@@ -34,6 +38,18 @@ export function ReadinessCheck({
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const complete = isComplete(value);
+
+  // Folds itself away once fully answered, unless the answers call for the
+  // light-day offer. Keyed on the answers, so reopening it to look does not
+  // fold it straight back.
+  const low = complete && suggestsLightDay(value);
+  const answers = `${value.sleep}|${value.soreness}|${value.energy}`;
+  const lastAnswers = useRef(answers);
+  useEffect(() => {
+    if (answers === lastAnswers.current) return;
+    lastAnswers.current = answers;
+    if (complete && !low) setCollapsed(true);
+  }, [answers, complete, low]);
 
   if (collapsed && complete) {
     return (
@@ -89,13 +105,7 @@ export function ReadinessCheck({
                   role="radio"
                   aria-checked={value[q] === n}
                   aria-label={`${t(`workout.readiness_${q}`)} ${n}`}
-                  onClick={() => {
-                    const next = { ...value, [q]: n };
-                    onChange(next);
-                    if (isComplete(next) && !suggestsLightDay(next)) {
-                      setCollapsed(true);
-                    }
-                  }}
+                  onClick={() => onAnswer(q, n)}
                   className={`h-11 rounded-lg text-sm font-extrabold transition-colors ${
                     value[q] === n
                       ? 'bg-primary text-on-primary'
@@ -110,7 +120,7 @@ export function ReadinessCheck({
         ))}
       </div>
 
-      {complete && suggestsLightDay(value) && (
+      {low && (
         <div className="mt-4 rounded-lg bg-warning-container p-3 text-sm text-on-surface">
           <p className="mb-2 font-bold">{t('workout.readinessLow')}</p>
           {lightApplied ? (

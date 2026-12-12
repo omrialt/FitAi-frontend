@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MantineProvider } from '@mantine/core';
@@ -1133,6 +1133,21 @@ describe('WorkoutSessionPage', () => {
       await waitFor(() => expect(workoutSessionService.create).toHaveBeenCalled());
       const [payload] = vi.mocked(workoutSessionService.create).mock.calls[0];
       expect(payload.readiness).toEqual({ sleep: 4, soreness: 2, energy: 5 });
+    });
+
+    // Regression: each answer used to be built from the same stale object,
+    // so taps landing in one batch kept only the last.
+    it('keeps every answer when three taps land in one batch', async () => {
+      renderPage();
+      await screen.findByText('Bench Press');
+
+      act(() => {
+        screen.getByRole('radio', { name: 'workout.readiness_sleep 1' }).click();
+        screen.getByRole('radio', { name: 'workout.readiness_soreness 5' }).click();
+        screen.getByRole('radio', { name: 'workout.readiness_energy 2' }).click();
+      });
+
+      expect(await screen.findByText('workout.readinessLightAction')).toBeInTheDocument();
     });
 
     it('sends nothing when the check-in is skipped', async () => {

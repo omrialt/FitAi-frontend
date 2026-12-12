@@ -1448,7 +1448,9 @@ export default function WorkoutSessionPage() {
         {!readinessSkipped && !pending && completedSets === 0 && (
           <ReadinessCheck
             value={readiness}
-            onChange={setReadiness}
+            onAnswer={(question, answer) =>
+              setReadiness((current) => ({ ...current, [question]: answer }))
+            }
             onSkip={() => {
               setReadiness({});
               setReadinessSkipped(true);
