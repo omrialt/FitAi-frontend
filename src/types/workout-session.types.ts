@@ -1,3 +1,5 @@
+import type { Exercise, MuscleGroup } from './exercise.types';
+
 /**
  * Workout sessions — what the user actually performed, as opposed to what the
  * training plan prescribed.
@@ -52,6 +54,13 @@ export interface WorkoutSession {
   updatedAt: string;
 }
 
+/** The pre-workout check-in, each 1–5. `soreness` 5 = very sore. */
+export interface Readiness {
+  sleep: number;
+  soreness: number;
+  energy: number;
+}
+
 export interface CreateWorkoutSessionDto {
   /**
    * Idempotency key minted before the first send attempt. Set for anything
@@ -66,6 +75,7 @@ export interface CreateWorkoutSessionDto {
   durationMinutes?: number;
   notes?: string;
   exercises: SessionExercise[];
+  readiness?: Readiness;
 }
 
 export interface ListWorkoutSessionsQuery {
@@ -160,6 +170,7 @@ export interface FatigueSignal {
     | 'effort_climbing'
     | 'frequency_dropping'
     | 'load_stalled'
+    | 'readiness_dropping'
   )[];
   volumeChangePercent: number | null;
   recentRpe: number | null;
@@ -318,4 +329,45 @@ export interface WorkoutSessionSummary {
     estimatedOneRepMax: number;
     previousBest: number;
   }[];
+}
+
+// ─── training balance ─────────────────────────────────────────
+
+export type VolumeStatus = 'low' | 'ok' | 'high';
+
+export interface MuscleVolume {
+  muscle: MuscleGroup;
+  /** Working sets per week; secondary muscles count half. */
+  setsPerWeek: number;
+  range: { min: number; max: number };
+  status: VolumeStatus;
+}
+
+export interface MuscleVolumeSummary {
+  days: number;
+  sessions: number;
+  muscles: MuscleVolume[];
+  unmatchedSets: number;
+}
+
+export interface Plateau {
+  exercise: string;
+  weeksStalled: number;
+  sessions: number;
+  bestSet: { weight: number; reps: number };
+  bestE1rm: number;
+  typicalReps: number;
+  options: {
+    repRange: { from: number; to: number };
+    variations: Pick<Exercise, 'slug' | 'nameEn' | 'nameHe' | 'equipment'>[];
+    deload: {
+      from: { weight: number; sets: number };
+      to: { weight: number; sets: number };
+      durationDays: number;
+    };
+  };
+}
+
+export interface PlateauSummary {
+  plateaus: Plateau[];
 }
