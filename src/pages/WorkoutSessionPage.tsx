@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Container, Center, Loader, Alert } from '@mantine/core';
+import { Container, Center, Loader, Alert, Modal } from '@mantine/core';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -10,6 +10,17 @@ import { StitchIcon } from '../components/common/StitchIcon';
 import { PlateCalculator } from '../components/workout/PlateCalculator';
 import { RestTimer } from '../components/workout/RestTimer';
 import { SwapExercise } from '../components/workout/SwapExercise';
+import { WarmupSets } from '../components/workout/WarmupSets';
+import { ReadinessCheck } from '../components/workout/ReadinessCheck';
+import { isComplete, lightenDraft } from '../components/workout/readiness';
+import {
+  GymProfilePicker,
+  type AdaptOutcome,
+} from '../components/workout/GymProfilePicker';
+import type { GymProfileId } from '../components/workout/gymProfiles';
+import { IntervalTimer } from '../components/workout/IntervalTimer';
+import { EQUIPMENT } from '../types/exercise.types';
+import type { Equipment, Exercise as CatalogueExercise } from '../types/exercise.types';
 import { WeightReps } from '../components/common/WeightReps';
 import { muscleLabel } from '../components/workout/history/labels';
 import { pickBaseline, type SlugMap } from '../components/workout/lastPerformance';
@@ -40,6 +51,7 @@ import { todaysPlanDayIndex } from '../utils/planDay';
 import type { TrainingDay, TrainingPlan } from '../types/training-plan.types';
 import type {
   PerformedSet,
+  Readiness,
   SessionExercise,
   WorkoutSession,
 } from '../types/workout-session.types';
@@ -414,6 +426,21 @@ export default function WorkoutSessionPage() {
   const [saving, setSaving] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [barKg, setBarKg] = useState(readStoredBar);
+  /** The pre-workout check-in; sent with the session only when complete. */
+  const [readiness, setReadiness] = useState<Partial<Readiness>>({});
+  const [readinessSkipped, setReadinessSkipped] = useState(false);
+  const [lightApplied, setLightApplied] = useState(false);
+  /** Where the user trains today; the gym is the plan as written. */
+  const [gymProfile, setGymProfile] = useState<GymProfileId>('gym');
+  const [adaptBusy, setAdaptBusy] = useState(false);
+  const [adaptOutcome, setAdaptOutcome] = useState<AdaptOutcome | null>(null);
+  const [timerOpen, setTimerOpen] = useState(false);
+  /**
+   * Catalogue rows for the exercises on screen, by name — what the warm-up
+   * needs to know (is it a barbell lift, which muscle). `null` for a name the
+   * catalogue does not know; absent until the lookup returns.
+   */
+  const [catalogue, setCatalogue] = useState<Record<string, CatalogueExercise | null>>({});
   /**
    * The last session of the open day, tagged with the day it was fetched for.
    *
@@ -532,6 +559,33 @@ export default function WorkoutSessionPage() {
     // `day.exercises` is read with the day; the day's name is what changes it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planId, day?.dayName, user?._id]);
+
+  /**
+   * One catalogue lookup for the day's exercises, for the warm-up. Asked as
+   * "adapt to every piece of equipment", which keeps every exercise and
+   * returns its catalogue row. A failure only means no warm-up suggestions.
+   */
+  useEffect(() => {
+    const names = day?.exercises.map((exercise) => exercise.name) ?? [];
+    if (names.length === 0) return;
+    let cancelled = false;
+    exerciseService
+      .adapt(names.slice(0, 40), [...EQUIPMENT])
+      .then((rows) => {
+        if (cancelled) return;
+        setCatalogue((current) => {
+          const next = { ...current };
+          for (const row of rows) next[row.name] = row.exercise ?? null;
+          return next;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // The day's name identifies the list, as for the last-session fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day?.dayName]);
 
   /**
    * Lays it over the sheet, but only while the sheet is still the app's own.
@@ -901,6 +955,104 @@ export default function WorkoutSessionPage() {
     [],
   );
 
+  /** Today's lighter version, from a low check-in. The plan is untouched. */
+  const applyLightDay = useCallback(() => {
+    setDraft((current) => lightenDraft(current));
+    setLightApplied(true);
+  }, []);
+
+  /**
+   * Rewrites the session for the equipment at the chosen place.
+   *
+   * Always from the plan's own exercises, never from what is on screen, so
+   * going home → travel → gym lands back on the plan exactly. Exercises the
+   * user swapped by hand are treated the same way: choosing a place is a
+   * fresh start for the list.
+   */
+  const selectGym = useCallback(
+    async (id: GymProfileId, equipment: Equipment[]) => {
+      if (!day) return;
+      setGymProfile(id);
+      const originals = day.exercises.map((exercise) => ({
+        name: exercise.name,
+        muscleGroup: exercise.muscleGroup,
+      }));
+      const restore = (ei: number) => {
+        if (draft[ei] && draft[ei].name !== originals[ei].name) {
+          swapExercise(ei, originals[ei]);
+        }
+      };
+
+      if (id === 'gym') {
+        originals.forEach((_, ei) => restore(ei));
+        setAdaptOutcome(null);
+        return;
+      }
+
+      setAdaptBusy(true);
+      try {
+        const rows = await exerciseService.adapt(
+          originals.map((o) => o.name).slice(0, 40),
+          equipment,
+        );
+        const outcome: AdaptOutcome = { swapped: [], unavailable: [] };
+        const isHebrew = i18n.language.startsWith('he');
+        rows.forEach((row, ei) => {
+          if (ei >= draft.length) return;
+          if (row.status === 'swap' && row.replacement) {
+            const name = isHebrew ? row.replacement.nameHe : row.replacement.nameEn;
+            swapExercise(ei, {
+              name,
+              muscleGroup: t(`exercises.muscle_${row.replacement.primaryMuscle}`),
+            });
+            outcome.swapped.push({ from: originals[ei].name, to: name });
+          } else {
+            restore(ei);
+            if (row.status === 'none') outcome.unavailable.push(originals[ei].name);
+          }
+        });
+        setCatalogue((current) => {
+          const next = { ...current };
+          for (const row of rows) {
+            if (row.replacement) {
+              next[row.replacement.nameHe] = row.replacement;
+              next[row.replacement.nameEn] = row.replacement;
+            }
+          }
+          return next;
+        });
+        setAdaptOutcome(outcome);
+      } catch {
+        toast.error(t('workout.gymAdaptFailed'));
+      } finally {
+        setAdaptBusy(false);
+      }
+    },
+    [day, draft, swapExercise, i18n.language, t],
+  );
+
+  /**
+   * Which exercises get a warm-up ramp: the first of each muscle in the
+   * session, and only barbell lifts — or lifts the catalogue does not know,
+   * which the weight threshold in `warmupSets` then filters.
+   */
+  const warmupIndexes = useMemo(() => {
+    const seen = new Set<string>();
+    const out = new Set<number>();
+    draft.forEach((exercise, ei) => {
+      const row = catalogue[exercise.name];
+      const muscle = (row?.primaryMuscle ?? exercise.muscleGroup ?? exercise.name)
+        .trim()
+        .toLowerCase();
+      if (seen.has(muscle)) return;
+      seen.add(muscle);
+      if (row === undefined || row === null || row.equipment === 'barbell') {
+        out.add(ei);
+      }
+    });
+    return out;
+  }, [draft, catalogue]);
+
   /**
    * The line that says where the numbers on screen came from.
    *
@@ -1022,6 +1174,8 @@ export default function WorkoutSessionPage() {
       durationMinutes: minutesSince(startedAt.current),
       notes: notes.trim() || undefined,
       exercises,
+      // Only a full answer: a half-answered check-in is not a reading.
+      ...(isComplete(readiness) ? { readiness } : {}),
     };
 
     setSaving(true);
@@ -1111,6 +1265,7 @@ export default function WorkoutSessionPage() {
     clearDraft,
     syncReminders,
     syncWidget,
+    readiness,
   ]);
 
   if (loading) {
@@ -1232,6 +1387,15 @@ export default function WorkoutSessionPage() {
 
             <button
               type="button"
+              onClick={() => setTimerOpen(true)}
+              className="flex h-11 items-center gap-1.5 rounded-lg border border-outline-variant/30 px-3 text-sm font-bold text-primary hover:bg-primary/10"
+            >
+              <StitchIcon name="timer" size={16} />
+              {t('workout.timerOpen')}
+            </button>
+
+            <button
+              type="button"
               onClick={finish}
               disabled={saving}
               className="ms-auto rounded-lg bg-primary-gradient px-5 py-3 text-sm font-bold text-white shadow-lg shadow-primary/20 transition-transform hover:scale-[1.02] disabled:opacity-60 disabled:hover:scale-100"
@@ -1274,6 +1438,28 @@ export default function WorkoutSessionPage() {
           </div>
         )}
 
+        <GymProfilePicker
+          active={gymProfile}
+          busy={adaptBusy}
+          outcome={adaptOutcome}
+          onSelect={(id, equipment) => void selectGym(id, equipment)}
+        />
+
+        {!readinessSkipped && !pending && completedSets === 0 && (
+          <ReadinessCheck
+            value={readiness}
+            onAnswer={(question, answer) =>
+              setReadiness((current) => ({ ...current, [question]: answer }))
+            }
+            onSkip={() => {
+              setReadiness({});
+              setReadinessSkipped(true);
+            }}
+            onLightDay={applyLightDay}
+            lightApplied={lightApplied}
+          />
+        )}
+
         <div className="flex flex-col gap-5">
           {draft.map((exercise, ei) => (
             <section
@@ -1307,6 +1493,15 @@ export default function WorkoutSessionPage() {
                       })}
                   </span>
                 </p>
+              )}
+
+              {warmupIndexes.has(ei) && exercise.sets[0] && (
+                <WarmupSets
+                  workingKg={
+                    Number(exercise.sets[0].weight) || exercise.sets[0].targetWeight
+                  }
+                  barKg={barKg}
+                />
               )}
 
               <div className="flex flex-col gap-2">
@@ -1597,6 +1792,16 @@ export default function WorkoutSessionPage() {
       {/* The bar carries the session clock too. `startedAt` is a ref, but
           every write to it is paired with a `setElapsed`, so the new value
           reaches the bar in the same render as the one that changed it. */}
+      <Modal
+        opened={timerOpen}
+        onClose={() => setTimerOpen(false)}
+        title={t('workout.timerTitle')}
+        fullScreen
+        radius={0}
+      >
+        {timerOpen && <IntervalTimer />}
+      </Modal>
+
       <RestTimer
         sessionStartedAt={startedAt.current}
         restSignal={restSignal}

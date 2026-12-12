@@ -29,6 +29,8 @@ import {
 
 import { DeloadCard } from '../workout/DeloadCard';
 import { OverloadCard } from '../workout/OverloadCard';
+import { PlateauCard } from '../workout/PlateauCard';
+import { StitchIcon } from '../common/StitchIcon';
 import { mealLogService, localDayString } from '../../services/meal-log.service';
 import { MEAL_LOGGED_EVENT } from '../nutrition/MealLogForm';
 import { OPEN_MEAL_SHEET_EVENT } from '../nutrition/MealLogSheet';
@@ -516,6 +518,19 @@ export function TodayView({
       <DayTimeline items={items} onLogMeal={() => window.dispatchEvent(new Event(OPEN_MEAL_SHEET_EVENT))} />
       <DeloadCard userId={userId} />
       <OverloadCard userId={userId} />
+      <PlateauCard userId={userId} />
+      <button
+        type="button"
+        onClick={() => navigate('/timer')}
+        className="flex min-h-14 items-center gap-3 rounded-[var(--radius-card)] bg-surface-container-low px-4 text-start"
+      >
+        <StitchIcon name="timer" size={20} className="text-primary" />
+        <span className="flex-1">
+          <span className="block text-sm font-extrabold text-on-surface">{t('workout.timerTitle')}</span>
+          <span className="block text-xs text-on-surface-variant">{t('workout.timerTeaser')}</span>
+        </span>
+        <StitchIcon name="chevron_right" size={18} className="flip-x text-on-surface-variant" />
+      </button>
       <button
         type="button"
         onClick={() => navigate('/physical-data?tab=training')}

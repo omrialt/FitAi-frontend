@@ -85,6 +85,7 @@ const TrainerDashboardPage = lazyPage(
 const MessagesPage = lazyPage(() => import("./pages/MessagesPage"));
 const PlanLibraryPage = lazyPage(() => import("./pages/PlanLibraryPage"));
 const LogMealPage = lazyPage(() => import("./pages/LogMealPage"));
+const TimerPage = lazyPage(() => import("./pages/TimerPage"));
 
 /** Shown for the moment a page's chunk is in flight. */
 function PageFallback() {
@@ -299,6 +300,15 @@ function App() {
           element={
             <ProtectedRoute>
               <LogMealPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/timer"
+          element={
+            <ProtectedRoute>
+              <TimerPage />
             </ProtectedRoute>
           }
         />

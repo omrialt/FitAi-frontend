@@ -18,6 +18,8 @@ import type {
   WorkoutTypesSummary,
   OverloadPlan,
   DeloadPrescription,
+  MuscleVolumeSummary,
+  PlateauSummary,
 } from '../types/workout-session.types';
 
 export const workoutSessionService = {
@@ -136,6 +138,24 @@ export const workoutSessionService = {
       `/workout-sessions/user/${userId}/exercise-comparison`,
       { params },
     );
+    return response.data.data;
+  },
+
+  /** Working sets per muscle per week, over the last 7 or 28 days. */
+  getMuscleVolume: async (
+    userId: string,
+    days: 7 | 28 = 7,
+  ): Promise<MuscleVolumeSummary> => {
+    const response = await api.get(
+      `/workout-sessions/user/${userId}/muscle-volume`,
+      { params: { days } },
+    );
+    return response.data.data;
+  },
+
+  /** Lifts that stopped moving, each with three ways out. Empty is normal. */
+  getPlateaus: async (userId: string): Promise<PlateauSummary> => {
+    const response = await api.get(`/workout-sessions/user/${userId}/plateaus`);
     return response.data.data;
   },
 

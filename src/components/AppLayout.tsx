@@ -263,6 +263,7 @@ const DETAIL_ROUTES: Array<{ match: RegExp; title: string; parent: string }> = [
   { match: /^\/clients\/(?!overview(?:\/|$))[^/]+/, title: "clients.pageTitle", parent: "/clients" },
   { match: /^\/workout\//, title: "nav.myTrainings", parent: "/my-trainings" },
   { match: /^\/log-meal/, title: "mealLog.title", parent: "/" },
+  { match: /^\/timer/, title: "workout.timerTitle", parent: "/" },
   { match: /^\/profile/, title: "layout.profile", parent: "/" },
 ];
 

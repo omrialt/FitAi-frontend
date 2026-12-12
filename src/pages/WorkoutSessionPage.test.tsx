@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MantineProvider } from '@mantine/core';
@@ -65,6 +65,8 @@ vi.mock('../services/exercise.service', () => ({
   exerciseService: {
     substitutes: vi.fn().mockResolvedValue({ matched: null, alternatives: [] }),
     resolve: vi.fn().mockResolvedValue({}),
+    // The warm-up lookup and the gym picker; nothing recognised by default.
+    adapt: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -1105,5 +1107,129 @@ describe('WorkoutSessionPage', () => {
     renderPage();
 
     expect(await screen.findByText('workout.dayNotFound')).toBeInTheDocument();
+  });
+
+  describe('training section: check-in, light day, gym, warm-up', () => {
+    const answer = (sleep: number, soreness: number, energy: number) => {
+      fireEvent.click(screen.getByRole('radio', { name: `workout.readiness_sleep ${sleep}` }));
+      fireEvent.click(screen.getByRole('radio', { name: `workout.readiness_soreness ${soreness}` }));
+      fireEvent.click(screen.getByRole('radio', { name: `workout.readiness_energy ${energy}` }));
+    };
+
+    beforeEach(() => {
+      vi.mocked(workoutSessionService.create).mockResolvedValue(
+        {} as unknown as Awaited<ReturnType<typeof workoutSessionService.create>>,
+      );
+    });
+
+    it('sends a full check-in with the session', async () => {
+      renderPage();
+      await screen.findByText('Bench Press');
+
+      answer(4, 2, 5);
+      fireEvent.click(screen.getByLabelText(/workout.markSetDone.*"number":1/));
+      fireEvent.click(screen.getByText('workout.finish'));
+
+      await waitFor(() => expect(workoutSessionService.create).toHaveBeenCalled());
+      const [payload] = vi.mocked(workoutSessionService.create).mock.calls[0];
+      expect(payload.readiness).toEqual({ sleep: 4, soreness: 2, energy: 5 });
+    });
+
+    // Regression: each answer used to be built from the same stale object,
+    // so taps landing in one batch kept only the last.
+    it('keeps every answer when three taps land in one batch', async () => {
+      renderPage();
+      await screen.findByText('Bench Press');
+
+      act(() => {
+        screen.getByRole('radio', { name: 'workout.readiness_sleep 1' }).click();
+        screen.getByRole('radio', { name: 'workout.readiness_soreness 5' }).click();
+        screen.getByRole('radio', { name: 'workout.readiness_energy 2' }).click();
+      });
+
+      expect(await screen.findByText('workout.readinessLightAction')).toBeInTheDocument();
+    });
+
+    it('sends nothing when the check-in is skipped', async () => {
+      renderPage();
+      await screen.findByText('Bench Press');
+
+      fireEvent.click(screen.getByText('workout.readinessSkip'));
+      expect(screen.queryByText('workout.readinessTitle')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText(/workout.markSetDone.*"number":1/));
+      fireEvent.click(screen.getByText('workout.finish'));
+
+      await waitFor(() => expect(workoutSessionService.create).toHaveBeenCalled());
+      const [payload] = vi.mocked(workoutSessionService.create).mock.calls[0];
+      expect(payload).not.toHaveProperty('readiness');
+    });
+
+    it('offers a lighter day after a low check-in: 90% and one set fewer', async () => {
+      renderPage();
+      await screen.findByText('Bench Press');
+
+      answer(1, 5, 2);
+      fireEvent.click(await screen.findByText('workout.readinessLightAction'));
+
+      expect(screen.getByText('workout.readinessLightApplied')).toBeInTheDocument();
+      // Two sets became one.
+      expect(screen.queryByLabelText(/workout.markSetDone.*"number":2/)).not.toBeInTheDocument();
+      expect(screen.getByText(/0\/1/)).toBeInTheDocument();
+    });
+
+    it('rewrites the session for home equipment, and back for the gym', async () => {
+      vi.mocked(exerciseService.adapt).mockImplementation(async (names, equipment) =>
+        names.map((name) =>
+          equipment.includes('barbell')
+            ? { name, status: 'keep' as const }
+            : {
+                name,
+                status: 'swap' as const,
+                replacement: {
+                  slug: 'dumbbell-bench-press',
+                  nameEn: 'Dumbbell Bench Press',
+                  nameHe: 'לחיצת חזה במשקולות',
+                  primaryMuscle: 'chest' as const,
+                  secondaryMuscles: [],
+                  equipment: 'dumbbell' as const,
+                  aliases: [],
+                  isCompound: true,
+                },
+              },
+        ),
+      );
+      renderPage();
+      await screen.findByText('Bench Press');
+
+      fireEvent.click(screen.getByRole('radio', { name: 'workout.gym_home' }));
+      expect(await screen.findByRole('heading', { name: 'לחיצת חזה במשקולות' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'workout.gym_gym' }));
+      expect(await screen.findByRole('heading', { name: 'Bench Press' })).toBeInTheDocument();
+    });
+
+    it('offers a warm-up for a heavy barbell lift', async () => {
+      vi.mocked(exerciseService.adapt).mockResolvedValue([
+        {
+          name: 'Bench Press',
+          status: 'keep',
+          exercise: {
+            slug: 'barbell-bench-press',
+            nameEn: 'Barbell Bench Press',
+            nameHe: 'לחיצת חזה',
+            primaryMuscle: 'chest',
+            secondaryMuscles: [],
+            equipment: 'barbell',
+            aliases: ['Bench Press'],
+            isCompound: true,
+          },
+        },
+      ]);
+      renderPage();
+
+      const toggle = await screen.findByRole('button', { name: /workout.warmupToggle/ });
+      fireEvent.click(toggle);
+      expect(screen.getByText('workout.warmupNotLogged')).toBeInTheDocument();
+    });
   });
 });

@@ -7,6 +7,8 @@
 
 import api from './api';
 import type {
+  AdaptedExercise,
+  Equipment,
   Exercise,
   ExerciseSearchQuery,
   ExerciseSubstitutes,
@@ -63,6 +65,15 @@ export const exerciseService = {
     const response = await api.get(`/exercises/${slug}/alternatives`, {
       params: limit ? { limit } : {},
     });
+    return response.data.data;
+  },
+
+  /** A workout rewritten for the equipment at hand; one decision per name. */
+  adapt: async (
+    names: string[],
+    equipment: Equipment[],
+  ): Promise<AdaptedExercise[]> => {
+    const response = await api.post('/exercises/adapt', { names, equipment });
     return response.data.data;
   },
 };

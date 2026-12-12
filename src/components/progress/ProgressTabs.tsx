@@ -17,6 +17,8 @@ import {
   WeeklyReviewButton,
 } from '../dashboard';
 import { useDashboard } from '../../hooks/useDashboard';
+import { MuscleVolumeCard } from '../workout/MuscleVolumeCard';
+import { PlateauCard } from '../workout/PlateauCard';
 import { coachService } from '../../services/coach.service';
 
 function Skeletons({ count = 2 }: { count?: number }) {
@@ -38,6 +40,8 @@ export function TrainingProgressTab({ userId }: { userId: string }) {
   return (
     <div className="flex flex-col gap-6">
       {ready.workoutStats && <TrainingRecordCard stats={workoutStats} />}
+      <MuscleVolumeCard userId={userId} />
+      <PlateauCard userId={userId} />
       <FatigueCard userId={userId} />
       {ready.trainingPlans && ready.nutritionPlans && ready.progressStats && ready.bmi && (
         <QuickStatsCards

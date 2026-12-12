@@ -65,3 +65,11 @@ export interface ExerciseSubstitutes {
   matched: Exercise | null;
   alternatives: Exercise[];
 }
+
+/** What `POST /exercises/adapt` decided for one exercise of a workout. */
+export interface AdaptedExercise {
+  name: string;
+  status: 'keep' | 'swap' | 'none' | 'unknown';
+  exercise?: Exercise;
+  replacement?: Exercise;
+}

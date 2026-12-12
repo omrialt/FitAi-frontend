@@ -113,3 +113,48 @@ export async function disarmRestAlarm(): Promise<void> {
     // Nothing scheduled.
   }
 }
+
+/**
+ * The interval timer's phase changes, for when the screen is off: one
+ * notification per change still ahead, on the same channel as the rest alarm.
+ * Capped — a 40-minute EMOM is forty alarms, and Android drops a burst that
+ * large; the first ones are the ones that matter by the time the user looks.
+ */
+const TIMER_BASE_ID = 4600;
+export const TIMER_ALARM_LIMIT = 40;
+
+export async function armTimerAlarms(
+  alarms: { at: number; title: string; body: string }[],
+): Promise<void> {
+  if (!isNativeApp) return;
+  const ahead = alarms.filter((a) => a.at > Date.now()).slice(0, TIMER_ALARM_LIMIT);
+  if (ahead.length === 0) return;
+  try {
+    await ensureRestChannel();
+    await LocalNotifications.schedule({
+      notifications: ahead.map((alarm, i) => ({
+        id: TIMER_BASE_ID + i,
+        title: alarm.title,
+        body: alarm.body,
+        channelId: CHANNEL_ID,
+        smallIcon: 'ic_stat_timer',
+        schedule: { at: new Date(alarm.at), allowWhileIdle: true },
+      })),
+    });
+  } catch {
+    // As for the rest alarm: the timer still runs, silently.
+  }
+}
+
+export async function disarmTimerAlarms(): Promise<void> {
+  if (!isNativeApp) return;
+  try {
+    await LocalNotifications.cancel({
+      notifications: Array.from({ length: TIMER_ALARM_LIMIT }, (_, i) => ({
+        id: TIMER_BASE_ID + i,
+      })),
+    });
+  } catch {
+    // Nothing scheduled.
+  }
+}
